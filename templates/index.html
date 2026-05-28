@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PPT 转 PDF</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f0f2f5;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .container {
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08);
+            padding: 48px 40px;
+            width: 480px;
+            text-align: center;
+        }
+
+        h1 { font-size: 28px; color: #1a1a2e; margin-bottom: 8px; }
+        .subtitle { color: #888; font-size: 14px; margin-bottom: 32px; }
+
+        .drop-zone {
+            border: 2px dashed #c0c4cc;
+            border-radius: 12px;
+            padding: 48px 24px;
+            cursor: pointer;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .drop-zone:hover,
+        .drop-zone.drag-over { border-color: #409eff; background: #ecf5ff; }
+
+        .drop-zone .icon { font-size: 48px; margin-bottom: 12px; }
+        .drop-zone p { color: #666; font-size: 15px; }
+        .drop-zone .hint { color: #aaa; font-size: 12px; margin-top: 8px; }
+
+        .drop-zone input[type="file"] {
+            position: absolute; inset: 0; opacity: 0; cursor: pointer;
+        }
+
+        .file-info {
+            margin-top: 20px;
+            padding: 12px 16px;
+            background: #f5f7fa;
+            border-radius: 8px;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .file-info .name {
+            font-size: 14px; color: #333;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            max-width: 300px;
+        }
+
+        .file-info .remove { color: #f56c6c; cursor: pointer; font-size: 18px; margin-left: 12px; }
+
+        .btn {
+            margin-top: 24px;
+            padding: 14px 0;
+            width: 100%;
+            border: none;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: #fff;
+            background: #409eff;
+        }
+
+        .btn:hover:not(:disabled) { background: #337ecc; }
+        .btn:disabled { background: #c0c4cc; cursor: not-allowed; }
+
+        .progress-bar {
+            margin-top: 20px;
+            height: 6px;
+            background: #ebeef5;
+            border-radius: 3px;
+            overflow: hidden;
+            display: none;
+        }
+
+        .progress-bar .fill {
+            height: 100%;
+            background: #409eff;
+            animation: loading 2s ease-in-out infinite;
+        }
+
+        @keyframes loading {
+            0%   { width: 0%; margin-left: 0; }
+            50%  { width: 60%; margin-left: 20%; }
+            100% { width: 0%; margin-left: 100%; }
+        }
+
+        .status { margin-top: 16px; font-size: 14px; color: #888; min-height: 20px; }
+        .status.success { color: #67c23a; }
+        .status.error   { color: #f56c6c; }
+        .footer { margin-top: 32px; font-size: 12px; color: #bbb; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📑 PPT 转 PDF</h1>
+        <p class="subtitle">上传 PPT / PPTX 文件，自动转换为 PDF 下载</p>
+
+        <div class="drop-zone" id="dropZone">
+            <div class="icon">📂</div>
+            <p>点击或拖拽文件到这里</p>
+            <p class="hint">支持 .ppt / .pptx 格式</p>
+            <input type="file" id="fileInput" accept=".ppt,.pptx">
+        </div>
+
+        <div class="file-info" id="fileInfo">
+            <span class="name" id="fileName"></span>
+            <span class="remove" id="removeBtn" title="移除">✕</span>
+        </div>
+
+        <button class="btn" id="convertBtn" disabled>开始转换</button>
+
+        <div class="progress-bar" id="progressBar"><div class="fill"></div></div>
+        <p class="status" id="statusText"></p>
+
+        <p class="footer">基于 macOS Microsoft PowerPoint 原生转换</p>
+    </div>
+
+    <script>
+        const dropZone   = document.getElementById("dropZone");
+        const fileInput  = document.getElementById("fileInput");
+        const fileInfo   = document.getElementById("fileInfo");
+        const fileName   = document.getElementById("fileName");
+        const removeBtn  = document.getElementById("removeBtn");
+        const convertBtn = document.getElementById("convertBtn");
+        const progressBar= document.getElementById("progressBar");
+        const statusText = document.getElementById("statusText");
+
+        let selectedFile = null;
+
+        fileInput.addEventListener("change", e => {
+            if (e.target.files.length > 0) handleFile(e.target.files[0]);
+        });
+
+        dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag-over"); });
+        dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+        dropZone.addEventListener("drop", e => {
+            e.preventDefault();
+            dropZone.classList.remove("drag-over");
+            if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+        });
+
+        function handleFile(file) {
+            const ext = file.name.split(".").pop().toLowerCase();
+            if (ext !== "ppt" && ext !== "pptx") {
+                showStatus("仅支持 .ppt / .pptx 文件", "error");
+                return;
+            }
+            selectedFile = file;
+            fileName.textContent = file.name;
+            fileInfo.style.display = "flex";
+            convertBtn.disabled = false;
+            showStatus("");
+        }
+
+        removeBtn.addEventListener("click", () => {
+            selectedFile = null;
+            fileInput.value = "";
+            fileInfo.style.display = "none";
+            convertBtn.disabled = true;
+            showStatus("");
+        });
+
+        convertBtn.addEventListener("click", async () => {
+            if (!selectedFile) return;
+
+            const formData = new FormData();
+            formData.append("file", selectedFile);
+
+            convertBtn.disabled = true;
+            progressBar.style.display = "block";
+            showStatus("正在转换，请稍候（首次可能需要 10-30 秒）…");
+
+            try {
+                const resp = await fetch("/convert", { method: "POST", body: formData });
+
+                if (!resp.ok) {
+                    const data = await resp.json();
+                    throw new Error(data.error || "转换失败");
+                }
+
+                const blob = await resp.blob();
+                const pdfName = selectedFile.name.replace(/\.(pptx?)$/i, ".pdf");
+
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = pdfName;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                URL.revokeObjectURL(url);
+
+                showStatus("✅ 转换完成，已开始下载 " + pdfName, "success");
+            } catch (err) {
+                showStatus("❌ " + err.message, "error");
+            } finally {
+                convertBtn.disabled = false;
+                progressBar.style.display = "none";
+            }
+        });
+
+        function showStatus(msg, type) {
+            statusText.textContent = msg;
+            statusText.className = "status" + (type ? " " + type : "");
+        }
+    </script>
+</body>
+</html>
